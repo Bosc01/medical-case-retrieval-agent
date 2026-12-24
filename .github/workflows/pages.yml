@@ -1,0 +1,42 @@
+name: Deploy demo
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the demo data matches the saved results
+        run: python3 scripts/build_demo.py --check
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: demo
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # A new artifact can take a while to be listed, and deploy-pages fails if
+      # it looks too early: https://github.com/actions/deploy-pages/issues/451
+      - name: Wait for the artifact to be listed
+        run: sleep 90
+      - id: deployment
+        uses: actions/deploy-pages@v5
