@@ -24,8 +24,8 @@ effectiveness metrics for this reason: if the reranked run's judged@k is
 materially lower than the baseline's, its other metrics are being measured on
 thinner evidence and the comparison is not clean.
 
-Pure python + numpy; the significance tests are implemented here rather than
-pulled from scipy/sklearn, neither of which is installed.
+Pure python + numpy; the significance tests here are implemented directly. The
+paired t-test lives in scripts/paired_t_test.py and uses scipy.
 """
 
 from __future__ import annotations
