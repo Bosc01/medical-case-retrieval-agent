@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Compare the top five PubMed case reports before and after reranking, for each saved evaluation case.">
+<title>What does reranking change? Medical case retrieval demo</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>What does reranking change?</h1>
+  <p class="lede">For each test case, a vector search picks the closest PubMed case reports.
+    A second model, the reranker, then reads each one against the case and puts them in a new
+    order. This page compares the top five before and after.</p>
+  <p class="disclaimer"><strong>Research demo, not medical advice.</strong>
+    The page replays saved results. It does not run a model or answer health questions.</p>
+</header>
+
+<main>
+  <noscript><p class="notice">This page needs JavaScript to show the saved results.</p></noscript>
+  <p id="loading">Loading the saved results.</p>
+
+  <div id="content" hidden>
+    <p id="notice" class="notice" hidden></p>
+    <section aria-labelledby="overall-heading">
+      <h2 id="overall-heading">Average over all <span data-value="cases"></span> cases</h2>
+      <dl class="scores">
+        <div><dt>P@5 before reranking</dt><dd data-value="p5_before"></dd></div>
+        <div><dt>P@5 after reranking</dt><dd data-value="p5_after"></dd></div>
+      </dl>
+      <p>P@5 is the share of the top five results that count as relevant. An average hides a lot:
+        reranking helped some cases, left others level, and made some worse.</p>
+    </section>
+
+    <section aria-labelledby="case-heading">
+      <h2 id="case-heading">Compare one case</h2>
+
+      <div class="controls">
+        <fieldset>
+          <legend>Filter by the effect of reranking</legend>
+          <div class="filters">
+            <label><input type="radio" name="filter" value="all" autocomplete="off" checked>
+              <span>All cases <b data-count="all"></b></span></label>
+            <label><input type="radio" name="filter" value="helped" autocomplete="off">
+              <span>Helped <b data-count="helped"></b></span></label>
+            <label><input type="radio" name="filter" value="same" autocomplete="off">
+              <span>No change <b data-count="same"></b></span></label>
+            <label><input type="radio" name="filter" value="hurt" autocomplete="off">
+              <span>Hurt <b data-count="hurt"></b></span></label>
+          </div>
+        </fieldset>
+        <div class="picker">
+          <label for="case-select">Case</label>
+          <select id="case-select" autocomplete="off"></select>
+          <div class="steps">
+            <button type="button" id="previous">Previous</button>
+            <button type="button" id="next">Next</button>
+            <span id="position"></span>
+          </div>
+        </div>
+      </div>
+      <p class="hint">Helped and hurt go by the number of relevant results in the top five.
+        No change means that number stayed the same, even if the reports did not. The address
+        of this page always links to the case you are looking at.</p>
+
+      <p id="status" class="visually-hidden" role="status"></p>
+
+      <article aria-labelledby="case-title">
+        <h3 id="case-title"><a id="case-link"></a></h3>
+        <p class="meta">Source case, PMID <span id="case-pmid"></span>.
+          MeSH descriptors used for the labels: <span id="case-descriptors"></span>.</p>
+        <p class="meta">The search query was the presentation text of this report. That text comes
+          from the abstract, which belongs to its authors, so it is not shown here. The report
+          itself was left out of its own results.</p>
+        <p id="outcome" class="outcome"></p>
+        <div class="columns">
+          <section aria-labelledby="before-heading">
+            <h4 id="before-heading">Before: vector search only</h4>
+            <p id="before-hits" class="hits"></p>
+            <ol id="before-list"></ol>
+          </section>
+          <section aria-labelledby="after-heading">
+            <h4 id="after-heading">After: reranked</h4>
+            <p id="after-hits" class="hits"></p>
+            <ol id="after-list"></ol>
+          </section>
+        </div>
+      </article>
+    </section>
+
+    <section aria-labelledby="relevant-heading" class="prose">
+      <h2 id="relevant-heading">What counts as relevant</h2>
+      <p>The US National Library of Medicine tags PubMed records with subject terms called MeSH
+        descriptors. Here, a result is relevant when it carries a specific descriptor that is a
+        main topic of the source case. Specific means the descriptor is a main topic of
+        <span data-value="min_df"></span> to <span data-value="max_df"></span> of the
+        <span data-value="reports"></span> reports in the collection.</p>
+      <p>No doctor judged these results. The labels come from the descriptors alone, and they were
+        not written by the two models being compared. Sharing a descriptor is a loose test. Two
+        reports can share one and describe very different patients, and some descriptors name a
+        treatment or a complication, not a diagnosis. A result that is not counted as relevant may
+        still be useful.</p>
+    </section>
+
+    <section aria-labelledby="limits-heading" class="prose">
+      <h2 id="limits-heading">Limits</h2>
+      <p><strong>The gain is for common diagnoses, not rare ones.</strong> The table scores the
+        same rankings under a stricter rule: the shared descriptor must be a main topic of both
+        reports. The first row allows only rare descriptors, and each row after it also allows
+        more common ones. Only the difference in the last row is statistically significant.</p>
+      <table>
+        <caption>P@5 by the most reports that may share the descriptor</caption>
+        <thead>
+          <tr>
+            <th scope="col">Most reports</th>
+            <th scope="col">Cases</th>
+            <th scope="col">Before</th>
+            <th scope="col">After</th>
+            <th scope="col">Change</th>
+          </tr>
+        </thead>
+        <tbody id="rarity"></tbody>
+      </table>
+      <ul>
+        <li>The first result does not get better. The share of cases where it was relevant is
+          <span data-value="p1_before"></span> before reranking and
+          <span data-value="p1_after"></span> after.</li>
+        <li>Reranking only reorders the <span data-value="depth"></span> reports that the vector
+          search found. It cannot add one that the search missed.</li>
+        <li>This is a small test: <span data-value="cases"></span> cases and
+          <span data-value="reports"></span> reports. The results may not hold for a larger
+          collection.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Every number on this page is computed from files in
+    <a href="https://github.com/Bosc01/medical-case-retrieval-agent">the project repository</a>:
+    <code>data/eval_runs.json</code>, <code>data/evalset.json</code>,
+    <code>data/corpus.jsonl</code> and <code>data/relevance_sweep.json</code>.
+    Report titles belong to their authors and link to PubMed.</p>
+</footer>
+</body>
+</html>
