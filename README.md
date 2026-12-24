@@ -98,6 +98,7 @@ scripts/
   build_index.py     embed and write the FAISS index
   build_evalset.py   derive queries and relevance labels
   run_eval.py        baseline against reranked, same candidates
+  paired_t_test.py   paired t-test on the saved per-query precision
   ask.py             ask a question, see what reranking moved
 ```
 
@@ -205,6 +206,25 @@ from noise at this sample size. Both are reported.
 The p-values in this table are uncorrected. Testing many metrics at 0.05 finds
 something on noise alone, so the correction is done properly under "After
 multiple-comparison correction" below, where P@5 survives Benjamini-Hochberg.
+
+A paired t-test on the same per-query scores agrees. Every query is scored under
+both systems, so the test runs on the 120 differences rather than on two
+unrelated groups:
+
+| metric | FAISS only | reranked | mean difference | 95% CI | t(119) | p |
+|---|---|---|---|---|---|---|
+| P@5 | 0.5417 | 0.5917 | +0.0500 | +0.0155 to +0.0845 | 2.868 | 0.0049 |
+| P@10 | 0.4875 | 0.5442 | +0.0567 | +0.0280 to +0.0853 | 3.913 | 0.0002 |
+
+Both intervals exclude zero. The P@5 interval is wide relative to the effect: the
+data are consistent with a gain as small as 0.016 or as large as 0.085. These
+p-values are uncorrected, and they carry the same relevance definition as the
+table above. `scripts/paired_t_test.py` reads the saved rankings in
+`data/eval_runs.json` and runs no model:
+
+```bash
+./venv/bin/python scripts/paired_t_test.py
+```
 
 The control arm earns its place. `ms-marco-MiniLM`, a general-domain reranker,
 moves P@5 by exactly 0.0000 and makes MRR worse. Reranking as a technique is not
