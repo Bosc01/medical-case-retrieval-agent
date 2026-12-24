@@ -586,3 +586,9 @@ does not confirm that the text is supported by those cases.
 
 Case reports establish that something has been observed. They never establish
 how often.
+
+## License
+
+The code is under the [MIT license](LICENSE). The license does not cover the
+PubMed abstracts in `data/corpus.jsonl`, which belong to their authors and
+publishers.
