@@ -5,6 +5,10 @@
 Retrieval over PubMed case reports with a cross-encoder reranker between the
 vector search and the language model.
 
+**Demo:** <https://bosc01.github.io/medical-case-retrieval-agent/> shows the top
+five results before and after reranking for each of the 120 saved evaluation
+cases, including the ones where reranking made the result worse.
+
 ## The change
 
 The original design was a single retrieval stage: embed the query, search FAISS,
@@ -100,6 +104,8 @@ scripts/
   run_eval.py        baseline against reranked, same candidates
   paired_t_test.py   paired t-test on the saved per-query precision
   ask.py             ask a question, see what reranking moved
+  build_demo.py      write demo/data.json from the saved rankings
+demo/                static demo page, no model and no server
 ```
 
 ## Setup
