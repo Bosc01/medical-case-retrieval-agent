@@ -1,10 +1,10 @@
-"""Build a case-based retrieval eval set with expert relevance labels.
+"""Build a case-based retrieval eval set with labels from MeSH indexing.
 
 The labels are NOT authored here. Each query is a real case report's own
-presentation text, and two cases count as relevant when NLM's indexers assigned
-them the same specific MeSH descriptor. So the ground truth comes from human
-indexing that is independent of both the embedder and the reranker being
-compared -- neither system had any hand in producing it.
+presentation text, and two cases count as relevant when NLM indexed them with
+the same specific MeSH descriptor. That indexing is mostly automated (since
+April 2022), so these are not expert judgments, but neither the embedder nor
+the reranker being compared had any hand in producing them.
 
 Graded: 2 when the shared descriptor is a major topic of BOTH cases (the
 article is substantively about it), 1 when shared but minor for either.

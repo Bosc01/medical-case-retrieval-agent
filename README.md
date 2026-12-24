@@ -158,11 +158,16 @@ Ask a question and see what the reranker moved:
 The weak point in any reranking claim is the relevance labels. If the labels
 come from the same embedding model being evaluated, the result is circular.
 
-So no labels are authored here, and none come from a model. Each query is a real
-case report's own presentation text, taken from the abstract. Two cases count as
-relevant when NLM's human indexers assigned them the same specific MeSH
-descriptor. Relevance is graded: 2 when the shared descriptor is a major topic of
-both cases, 1 when it is shared but minor for either.
+So no labels are authored here, and none come from the two models being
+compared. Each query is a real case report's own presentation text, taken from
+the abstract. Two cases count as relevant when the National Library of Medicine
+(NLM) indexed them with the same specific MeSH descriptor. Relevance is graded: 2
+when the shared descriptor is a major topic of both cases, 1 when it is shared
+but minor for either.
+
+These are not expert judgments. [NLM has indexed MEDLINE automatically since
+April 2022](https://support.nlm.nih.gov/kbArticle/?pn=KA-05326), and people review
+only some of the records. The reports in this corpus are newer than that.
 
 Descriptors are bounded at both ends. One held by half the corpus says nothing
 about relevance, and one held by a single case cannot be retrieved at all, so
