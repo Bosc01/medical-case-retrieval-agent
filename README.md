@@ -94,7 +94,7 @@ medcase/
   index.py       FAISS IndexFlatIP, owns vectors and records together
   reranker.py    cross-encoder scoring, batching, caching, telemetry
   pipeline.py    retrieve, rerank, generate, with a per-query trace
-  generate.py    grounded answer synthesis, GPT-4 or extractive fallback
+  generate.py    writes the answer with Claude, checks every claim against its case
   evaluate.py    Precision, Recall, MRR, nDCG, significance testing
   finetune.py    hard negative mining and cross-encoder training
 scripts/
@@ -104,6 +104,7 @@ scripts/
   run_eval.py        baseline against reranked, same candidates
   paired_t_test.py   paired t-test on the saved per-query precision
   ask.py             ask a question, see what reranking moved
+  eval_answers.py    test the answer step on the saved rankings, costs API credit
   build_demo.py      write demo/data.json from the saved rankings
 demo/                static demo page, no model and no server
 ```
@@ -596,24 +597,34 @@ Verified by running it:
 - The extractive fallback path in `generate.py`.
 - The metric implementations, pinned in tests against hand-computed values.
 
+- The answer step, against a local stand-in for the API. The real request, the
+  parsing, and every check on a claim run in the tests.
+
 Not verified:
 
-- The GPT-4 generation path. No API key was available on this machine, so the
-  OpenAI branch of `generate.py` has never executed. It is written but untested.
+- The answer step with the real model. `scripts/eval_answers.py` tests it on 60
+  questions, 20 of them with unrelated cases, and has not been run yet.
 - Fine-tuning beyond a one-epoch smoke test on synthetic pairs with a tiny
   random model. That confirms the loop runs. It is not evidence that
   fine-tuning improves ranking.
 
 ## Safety posture
 
-The generator is instructed to use only the supplied cases, to cite a PMID for
-every clinical claim, to say plainly when the retrieved cases do not support an
-answer, and not to diagnose or recommend treatment for a real patient. Output is
-framed as literature synthesis for review by a qualified clinician.
+The generator has to fill in a form. For every claim it copies a passage from one
+case, names that case's PMID, and only then states the claim. Code checks each
+claim before it is shown, and drops it when:
 
-The `grounded` flag on a result is a provenance check, not an entailment check.
-It confirms that every PMID cited was among the cases put into the prompt. It
-does not confirm that the text is supported by those cases.
+- the cited case was not in the prompt,
+- the quoted words are not in that case, or are too few to check,
+- the claim holds a number that the case does not.
+
+If the cases do not fit the question, or no claim passes, the answer says that the
+cases do not support one. The model is also told not to diagnose or recommend
+treatment for a real patient, and every answer says that a qualified clinician has
+to review it.
+
+These checks prove that a claim points to real words and real numbers. They do not
+prove that it is a fair reading of them.
 
 Case reports establish that something has been observed. They never establish
 how often.
