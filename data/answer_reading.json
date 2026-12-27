@@ -1,0 +1,211 @@
+{
+ "what": "A random sample of the claims that passed, each compared with the full abstract it cites. Not done by a clinician.",
+ "results_run_at_utc": "2026-12-27T01:28:21+00:00",
+ "seed": 0,
+ "sampled": 40,
+ "of": 237,
+ "supported_by_the_abstract": 40,
+ "not_supported": [],
+ "sample": [
+  {
+   "qid": "42601766",
+   "claim_index": 0,
+   "pmid": "42521109"
+  },
+  {
+   "qid": "42601737",
+   "claim_index": 1,
+   "pmid": "42500674"
+  },
+  {
+   "qid": "42223836",
+   "claim_index": 4,
+   "pmid": "40702427"
+  },
+  {
+   "qid": "41160933",
+   "claim_index": 5,
+   "pmid": "40882610"
+  },
+  {
+   "qid": "41836420",
+   "claim_index": 4,
+   "pmid": "42129710"
+  },
+  {
+   "qid": "42675696",
+   "claim_index": 4,
+   "pmid": "42675695"
+  },
+  {
+   "qid": "42136553",
+   "claim_index": 5,
+   "pmid": "42250433"
+  },
+  {
+   "qid": "42500674",
+   "claim_index": 3,
+   "pmid": "42316955"
+  },
+  {
+   "qid": "42096376",
+   "claim_index": 3,
+   "pmid": "42606548"
+  },
+  {
+   "qid": "41836420",
+   "claim_index": 0,
+   "pmid": "42099644"
+  },
+  {
+   "qid": "42147100",
+   "claim_index": 4,
+   "pmid": "42539567"
+  },
+  {
+   "qid": "42390371",
+   "claim_index": 3,
+   "pmid": "42284770"
+  },
+  {
+   "qid": "42525846",
+   "claim_index": 4,
+   "pmid": "42448434"
+  },
+  {
+   "qid": "42096376",
+   "claim_index": 1,
+   "pmid": "42265563"
+  },
+  {
+   "qid": "41371656",
+   "claim_index": 0,
+   "pmid": "41640080"
+  },
+  {
+   "qid": "42440509",
+   "claim_index": 3,
+   "pmid": "42495098"
+  },
+  {
+   "qid": "42399760",
+   "claim_index": 0,
+   "pmid": "40760523"
+  },
+  {
+   "qid": "42500674",
+   "claim_index": 2,
+   "pmid": "42700970"
+  },
+  {
+   "qid": "40882610",
+   "claim_index": 6,
+   "pmid": "41214619"
+  },
+  {
+   "qid": "42158873",
+   "claim_index": 5,
+   "pmid": "42029102"
+  },
+  {
+   "qid": "42601766",
+   "claim_index": 2,
+   "pmid": "42319627"
+  },
+  {
+   "qid": "42223836",
+   "claim_index": 3,
+   "pmid": "40702427"
+  },
+  {
+   "qid": "42347193",
+   "claim_index": 1,
+   "pmid": "42604516"
+  },
+  {
+   "qid": "42478768",
+   "claim_index": 2,
+   "pmid": "42098015"
+  },
+  {
+   "qid": "42458748",
+   "claim_index": 2,
+   "pmid": "42290847"
+  },
+  {
+   "qid": "42136553",
+   "claim_index": 3,
+   "pmid": "42378185"
+  },
+  {
+   "qid": "41979623",
+   "claim_index": 3,
+   "pmid": "42129664"
+  },
+  {
+   "qid": "41945279",
+   "claim_index": 0,
+   "pmid": "42382758"
+  },
+  {
+   "qid": "42458748",
+   "claim_index": 5,
+   "pmid": "42353799"
+  },
+  {
+   "qid": "42141890",
+   "claim_index": 4,
+   "pmid": "40302008"
+  },
+  {
+   "qid": "42209038",
+   "claim_index": 1,
+   "pmid": "42349401"
+  },
+  {
+   "qid": "42389869",
+   "claim_index": 0,
+   "pmid": "42203112"
+  },
+  {
+   "qid": "42347193",
+   "claim_index": 2,
+   "pmid": "42622388"
+  },
+  {
+   "qid": "42264194",
+   "claim_index": 0,
+   "pmid": "42543980"
+  },
+  {
+   "qid": "42396464",
+   "claim_index": 1,
+   "pmid": "42667393"
+  },
+  {
+   "qid": "42665850",
+   "claim_index": 0,
+   "pmid": "42479993"
+  },
+  {
+   "qid": "42389869",
+   "claim_index": 5,
+   "pmid": "42618313"
+  },
+  {
+   "qid": "42105181",
+   "claim_index": 5,
+   "pmid": "41582886"
+  },
+  {
+   "qid": "42378354",
+   "claim_index": 4,
+   "pmid": "42127701"
+  },
+  {
+   "qid": "41160933",
+   "claim_index": 3,
+   "pmid": "41357205"
+  }
+ ]
+}

@@ -577,6 +577,36 @@ and the result is reported above under "The gain does not survive a stricter
 definition". It does not survive.
 
 
+## The answer step
+
+The generator copies a passage from one case for every claim, and code drops the claim
+when the passage or its numbers are not in that case. `scripts/eval_answers.py` tests this
+on the saved rankings, with claude-sonnet-5-5:
+
+| Test | Result |
+|---|---|
+| 40 questions with their own five cases: claims that passed every check | 237 of 241 |
+| 20 questions with five unrelated cases: answers that no case supports one | 18 of 20 |
+| Failed calls | 0 of 60 |
+| Median time for an answer | 6.62 s |
+| Cost of the run | $0.92 |
+
+Code dropped four claims. One gave a PMID that was not in the prompt, so the citation was
+wrong. One quote wrote "CT" where the abstract has "(CT)". Two claims wrote a number as a
+digit where the abstract spells it out. Those last three are true, so the checks are stricter
+than they have to be.
+
+In the two answers that were not refused, the random draw held cases close to the topic: other
+kinds of endocarditis, and pancreatitis from another cause. Both answers say that the
+question itself is not covered.
+
+The checks cannot tell whether a claim is a fair reading. So 40 of the 237 claims, drawn at
+random, were compared with the full abstracts, and all 40 were supported (95% interval 91.2%
+to 100%). That was not done by a clinician. Many claims add a detail from the same abstract
+that is not in their quote, such as an age, although the prompt asks for only what the quote
+says. The answers and the sample are in `data/answer_results.json` and
+`data/answer_reading.json`.
+
 ## Fine-tuning
 
 `finetune.py` mines hard negatives from the FAISS index rather than sampling
@@ -597,13 +627,11 @@ Verified by running it:
 - The extractive fallback path in `generate.py`.
 - The metric implementations, pinned in tests against hand-computed values.
 
-- The answer step, against a local stand-in for the API. The real request, the
-  parsing, and every check on a claim run in the tests.
+- The answer step, on 60 questions with the real model (see "The answer step").
 
 Not verified:
 
-- The answer step with the real model. `scripts/eval_answers.py` tests it on 60
-  questions, 20 of them with unrelated cases, and has not been run yet.
+- That the answers are clinically useful. No clinician has read them.
 - Fine-tuning beyond a one-epoch smoke test on synthetic pairs with a tiny
   random model. That confirms the loop runs. It is not evidence that
   fine-tuning improves ranking.
