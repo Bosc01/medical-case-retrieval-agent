@@ -1,0 +1,36 @@
+name: Answer evals
+
+# Tests the answer step on the saved rankings. Each run calls the API and costs money, so it
+# only starts by hand. Needs the ANTHROPIC_API_KEY repository secret.
+on:
+  workflow_dispatch:
+    inputs:
+      right:
+        description: "Questions with their own cases"
+        default: "40"
+      wrong:
+        description: "Questions with unrelated cases"
+        default: "20"
+
+permissions:
+  contents: read
+
+jobs:
+  answers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      RIGHT: ${{ inputs.right }}
+      WRONG: ${{ inputs.wrong }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+      - run: python scripts/eval_answers.py --right "$RIGHT" --wrong "$WRONG"
+      - name: Show the result file
+        if: always()
+        run: cat data/answer_results.json

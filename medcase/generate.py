@@ -2,21 +2,23 @@
 
 Retrieval and reranking decide which cases a clinician sees. This stage decides
 what is said about them, and it is the only stage that can invent a clinical
-claim. So the contract is narrow: every sentence traces to a numbered case that
-was actually retrieved, and the PMIDs that come back in the answer are checked
-against the PMIDs that went into the prompt.
+claim. So the model has to fill in a fixed form: for every claim, a sentence
+copied from one case and that case's PMID. Code then checks each claim against
+the text that was sent, and a claim that fails is dropped before anyone sees it.
+
+What the check proves: the case exists, it was in the prompt, it holds the
+quoted words, and it holds every number in the claim. What it cannot prove: that
+the claim is a fair reading of the quote.
 
 Two paths, and which one ran is always visible on ``AnswerResult``:
 
-* an OpenAI chat-completions call, when a key is configured;
+* a Claude call, when ANTHROPIC_API_KEY is set;
 * an extractive fallback that copies sentences out of the retrieved abstracts,
-  used when no key is set. It deliberately does not imitate a model answer --
-  ``used_fallback=True`` means the text was assembled by string handling, so it
-  reads like excerpts because it is excerpts.
+  used when no key is set. ``used_fallback=True`` means the text was assembled
+  by string handling, so it reads like excerpts because it is excerpts.
 
 The HTTP call is stdlib ``urllib`` so the pipeline carries no client
-dependency. Swapping providers means rewriting ``_chat_completion`` and
-nothing else.
+dependency. Swapping providers means rewriting ``_message`` and nothing else.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import logging
 import os
 import re
 import ssl
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -43,24 +46,13 @@ except ImportError:  # imported as a loose module, or corpus.py restructured
 
 logger = logging.getLogger(__name__)
 
-OPENAI_URL = "https://api.openai.com/v1/chat/completions"
-DEFAULT_MODEL = "gpt-4o"
+API_URL = "https://api.anthropic.com/v1/messages"
+API_VERSION = "2023-06-01"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = 3000
 FALLBACK_MODEL = "extractive-fallback"
 
 _TRUNC_MARK = " [case text truncated to fit context budget]"
-
-# ``PMIDs?`` because a "Cases used" line is normally written "PMIDs 1, 2", and
-# reading only "PMID" there drops every citation on it. The trailing \b makes an
-# over-long digit run match nothing rather than silently yielding its first nine
-# digits as a PMID that was never written.
-_PMID_RE = re.compile(r"PMIDs?[:\s#=-]*([0-9]{4,9})\b", re.IGNORECASE)
-
-# Continues a comma-separated run after one PMID marker. 7 digits minimum, not
-# 4: a short number after a comma is far more often a year than a PMID, and a
-# citation invented by the parser is worse than one it missed.
-_PMID_TAIL_RE = re.compile(
-    r"\s*(?:,|;|/|&|\band\b)\s*(?:PMIDs?[:\s#=-]*)?([0-9]{7,9})\b", re.IGNORECASE
-)
 
 # Sentence starts are "not lowercase ASCII" rather than "A-Z" so an accented or
 # CJK opening word still ends a sentence; "8.2 ng/mL" stays intact because the
@@ -75,25 +67,51 @@ _STOP = frozenset(
     patient patient's case report reports""".split()
 )
 
+# A shorter quote, such as "the patient", is found in almost every case.
+MIN_QUOTE_WORDS = 5
+
 SYSTEM_PROMPT = """You are a literature synthesis assistant for clinicians. You are \
-given a clinical question and a numbered list of published case reports retrieved from \
-PubMed.
+given a clinical question and a numbered list of published case reports from PubMed.
 
 Rules, in priority order:
-1. Use ONLY the numbered cases supplied in this prompt. Do not draw on background
-   knowledge, and do not add any clinical detail that is not stated in a case.
-2. Cite inline for every clinical claim, as (PMID 12345678). A sentence that carries a
-   clinical claim and no PMID is a defect. Cite only PMIDs that appear in the list.
-3. If the retrieved cases do not support an answer, say so plainly, name the part that
-   is unsupported, and stop. Do not fill the gap from memory.
-4. Do NOT diagnose, and do NOT give a treatment or management recommendation for any
-   real patient. What you produce is a synthesis of published literature for review by
-   a qualified clinician, not clinical advice.
-5. Where cases disagree, say so rather than averaging them. These are case reports:
-   they establish that something has been observed, never how often.
+1. Use only the numbered cases in this prompt. Do not draw on background knowledge.
+2. Make 3 to 6 claims that help answer the question. For each one, first copy one
+   passage word for word from a single case as the quote, then give that case's PMID,
+   then state the claim in one sentence. The claim may say only what its quote says.
+3. Set cases_fit to false, and return no claims, when the cases are about something
+   else and do not help with the question. Do not fill the gap from memory.
+4. Do not diagnose, and do not recommend treatment or management for a real patient.
+5. In not_covered, say in one or two sentences what the question asks that these cases
+   do not answer, and where the cases disagree. These are case reports: they show that
+   something has been observed, never how often."""
 
-Format: a short synthesis (3-6 sentences), then a "Cases used" line listing the PMIDs
-you actually cited, each written in full as "PMID 12345678"."""
+_TEXT = {"type": "string"}
+SCHEMA = {
+    "type": "object",
+    # The model writes the fields in this order: the quote first, then the claim.
+    "properties": {
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"quote": _TEXT, "pmid": _TEXT, "claim": _TEXT},
+                "required": ["quote", "pmid", "claim"],
+                "additionalProperties": False,
+            },
+        },
+        "not_covered": _TEXT,
+        "cases_fit": {"type": "boolean"},
+    },
+    "required": ["claims", "not_covered", "cases_fit"],
+    "additionalProperties": False,
+}
+
+NO_SUPPORT = "The retrieved cases do not support an answer to this question."
+CAVEAT = (
+    "These are case reports: they show that something has been observed, not how often. "
+    "Review by a qualified clinician is required; this is not a diagnosis or a "
+    "recommendation for any real patient."
+)
 
 
 class GenerationError(RuntimeError):
@@ -101,12 +119,21 @@ class GenerationError(RuntimeError):
 
 
 @dataclass
+class Claim:
+    """One sentence of the answer, with the words it rests on."""
+
+    text: str
+    pmid: str
+    quote: str
+    problem: str | None = None  # why it was dropped, None when it passed
+
+
+@dataclass
 class AnswerResult:
     """An answer plus the evidence trail needed to audit it.
 
-    ``grounded`` is a provenance check, not an entailment check: it is True when
-    every PMID cited in ``text`` was one of the cases put into the prompt. It
-    does not verify that each claim is actually supported by its source.
+    ``grounded`` is True when no claim had to be dropped. ``claims`` are the ones
+    shown in ``text``; ``dropped`` are the ones that failed ``check_claim``.
     """
 
     text: str
@@ -115,33 +142,45 @@ class AnswerResult:
     grounded: bool = False
     prompt_tokens_estimate: int = 0
     used_fallback: bool = False
+    claims: list[Claim] = field(default_factory=list)
+    dropped: list[Claim] = field(default_factory=list)
+    supported: bool = True
+    usage: dict[str, int] = field(default_factory=dict)
 
 
-def _chat_completion(
+def _message(
     *,
     api_key: str,
     model: str,
-    messages: list[dict[str, str]],
-    temperature: float,
+    system: str,
+    content: str,
     url: str | None = None,
-    timeout: float = 60.0,
-) -> str:
-    """POST one chat completion and return the assistant message content.
+    timeout: float = 90.0,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Ask the model once. Returns the filled-in form and the token counts.
 
-    Kept deliberately small and free of pipeline concepts so another provider
-    can be dropped in here. ``url`` resolves at call time rather than in the
-    signature, so pointing the module at a different endpoint actually works.
+    ``url`` resolves at call time rather than in the signature, so pointing the
+    module at a different endpoint actually works.
     """
-    url = url or OPENAI_URL
+    url = url or API_URL
     payload = json.dumps(
-        {"model": model, "messages": messages, "temperature": temperature}
+        {
+            "model": model,
+            "max_tokens": MAX_TOKENS,
+            # Off: with no tools in the call, there is nothing to think between.
+            "thinking": {"type": "between_tools"},
+            "system": system,
+            "messages": [{"role": "user", "content": content}],
+            "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
+        }
     ).encode("utf-8")
     req = urllib.request.Request(
         url,
         data=payload,
         headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": API_VERSION,
+            "content-type": "application/json",
         },
         method="POST",
     )
@@ -151,18 +190,51 @@ def _chat_completion(
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:500]
         raise GenerationError(f"{url} returned HTTP {exc.code}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise GenerationError(f"could not reach {url}: {exc.reason}") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise GenerationError(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from exc
     except json.JSONDecodeError as exc:
         raise GenerationError(f"{url} returned a non-JSON body: {exc}") from exc
 
     try:
-        content = body["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise GenerationError(f"unexpected response shape: {body!r:.500}") from exc
-    if not isinstance(content, str) or not content.strip():
-        raise GenerationError("model returned an empty message")
-    return content.strip()
+        text = next(b["text"] for b in body["content"] if b.get("type") == "text")
+        form = json.loads(text)
+        for item in form["claims"]:
+            item["quote"], item["pmid"], item["claim"]
+        form["not_covered"], form["cases_fit"]
+    except (KeyError, TypeError, StopIteration, AttributeError, json.JSONDecodeError) as exc:
+        raise GenerationError(f"unusable answer from the model: {body!r:.500}") from exc
+    usage = body.get("usage") or {}
+    return form, {k: int(usage.get(f"{k}_tokens") or 0) for k in ("input", "output")}
+
+
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+_SAME = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "‐": "-", "‑": "-", "–": "-", "—": "-", "−": "-"})
+
+
+def _plain(text: str) -> str:
+    """Lowercase, with one kind of quote, dash, and space. The words stay as they are."""
+    return " ".join(unicodedata.normalize("NFKC", text).translate(_SAME).lower().split())
+
+
+def _numbers(text: str) -> set[str]:
+    return set(_NUMBER_RE.findall(_plain(text)))
+
+
+def check_claim(claim: Claim, cases: dict[str, str]) -> str | None:
+    """Why this claim cannot be shown, or None. ``cases`` maps a PMID to the text sent."""
+    source = cases.get(claim.pmid)
+    if source is None:
+        return "the cited case was not in the prompt"
+    quote = _plain(claim.quote).strip(" .\"'")
+    if len(quote.split()) < MIN_QUOTE_WORDS:
+        return "the quote is too short to check"
+    if quote not in _plain(source):
+        return "the quote is not in the cited case"
+    # The PMID itself may be repeated in the claim.
+    extra = _numbers(claim.text) - _numbers(source) - {claim.pmid}
+    if extra:
+        return f"numbers that are not in the cited case: {', '.join(sorted(extra))}"
+    return None
 
 
 def _pmid_of(doc: Any) -> str:
@@ -260,24 +332,13 @@ def _keywords(query: str) -> set[str]:
     return {w for w in _WORD_RE.findall(query.lower()) if w not in _STOP}
 
 
-def _cited_pmids(text: str) -> list[str]:
-    """PMIDs written in ``text``, in order of first appearance.
-
-    List continuations are followed as well as standalone markers: the answer
-    format asks for a closing "Cases used" line, and matching only the marker
-    would silently return fewer citations than the answer actually made.
-    """
-    seen: list[str] = []
-    pos = 0
-    while (match := _PMID_RE.search(text, pos)) is not None:
-        pos = match.end()
-        if match.group(1) not in seen:
-            seen.append(match.group(1))
-        while (tail := _PMID_TAIL_RE.match(text, pos)) is not None:
-            pos = tail.end()
-            if tail.group(1) not in seen:
-                seen.append(tail.group(1))
-    return seen
+def _render(claims: list[Claim], not_covered: str, citations: list[str]) -> str:
+    lines = [f"- {c.text} (PMID {c.pmid})" for c in claims] or [NO_SUPPORT]
+    if not_covered:
+        lines += ["", f"Not covered: {not_covered}"]
+    if citations:
+        lines += ["", "Cases used: " + ", ".join(f"PMID {p}" for p in citations)]
+    return "\n".join([*lines, "", CAVEAT])
 
 
 class CaseAnswerGenerator:
@@ -293,13 +354,11 @@ class CaseAnswerGenerator:
         self,
         model: str = DEFAULT_MODEL,
         api_key: str | None = None,
-        max_context_chars: int = 12000,
-        temperature: float = 0.0,
+        max_context_chars: int = 20000,
     ) -> None:
         self.model = model
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY") or ""
+        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY") or ""
         self.max_context_chars = max_context_chars
-        self.temperature = temperature
 
     @property
     def available(self) -> bool:
@@ -322,7 +381,7 @@ class CaseAnswerGenerator:
         prompt = (
             f"Clinical question:\n{query.strip()}\n\n"
             f"Retrieved case reports ({len(kept)}):\n\n{body}\n\n"
-            "Answer the question using only these cases, citing PMIDs inline."
+            "Answer the question using only these cases."
         )
         return prompt, dropped
 
@@ -356,37 +415,42 @@ class CaseAnswerGenerator:
             )
 
         if not self.available:
-            logger.info("no OPENAI_API_KEY configured; using extractive fallback")
+            logger.info("no ANTHROPIC_API_KEY configured; using extractive fallback")
             return self.extractive_answer(query, cases)
 
-        prompt, _ = self.build_prompt(query, cases)
-        text = _chat_completion(
-            api_key=self.api_key,
-            model=self.model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=self.temperature,
+        prompt, dropped_cases = self.build_prompt(query, cases)
+        form, usage = _message(
+            api_key=self.api_key, model=self.model, system=SYSTEM_PROMPT, content=prompt
         )
 
-        supplied = {_pmid_of(sc.document) for sc in cases} - {""}
-        cited = _cited_pmids(text)
-        unknown = [p for p in cited if p not in supplied]
-        if not cited:
-            # grounded stays True -- no cited PMID is out of context -- but the
-            # flag is vacuous here, and that has to be visible to the caller.
-            logger.warning("model answer cites no PMIDs; nothing to trace")
-        if unknown:
-            # A PMID that was never in the prompt came from model memory.
-            logger.warning("answer cites PMIDs not in context: %s", ", ".join(unknown))
+        # Only the cases that fit into the prompt may be cited.
+        sent = cases[: len(cases) - dropped_cases]
+        texts = {_pmid_of(sc.document): sc.text for sc in sent}
+        kept: list[Claim] = []
+        dropped: list[Claim] = []
+        for item in form["claims"]:
+            pmid = re.sub(r"\D", "", str(item["pmid"]))
+            claim = Claim(text=str(item["claim"]).strip(), pmid=pmid, quote=str(item["quote"]).strip())
+            claim.problem = check_claim(claim, texts)
+            (dropped if claim.problem else kept).append(claim)
+        for claim in dropped:
+            logger.warning("dropped a claim (%s): %s", claim.problem, claim.text)
+
+        supported = bool(form["cases_fit"]) and bool(kept)
+        if not supported:
+            kept = []
+        citations = list(dict.fromkeys(c.pmid for c in kept))
         return AnswerResult(
-            text=text,
-            citations=[p for p in cited if p in supplied],
+            text=_render(kept, str(form["not_covered"]).strip(), citations),
+            citations=citations,
             model=self.model,
-            grounded=not unknown,
+            grounded=not dropped,
             prompt_tokens_estimate=self._estimate_tokens(SYSTEM_PROMPT + prompt),
             used_fallback=False,
+            claims=kept,
+            dropped=dropped,
+            supported=supported,
+            usage=usage,
         )
 
     def extractive_answer(self, query: str, cases: Sequence[Any]) -> AnswerResult:
@@ -428,11 +492,7 @@ class CaseAnswerGenerator:
                 f"{dropped} lower-ranked case(s) omitted to stay within "
                 f"{self.max_context_chars} characters of context."
             )
-        parts.append(
-            "These are case reports: they show that something has been observed, "
-            "not how often. Review by a qualified clinician is required; this is "
-            "not a diagnosis or a recommendation for any real patient."
-        )
+        parts.append(CAVEAT)
         text = "\n".join(parts).strip()
         return AnswerResult(
             text=text,

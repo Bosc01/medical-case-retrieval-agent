@@ -18,7 +18,7 @@ would silently pick one of several meanings:
 
 * ``DEFAULT_MODEL`` is defined three times with different values --
   ``reranker.DEFAULT_MODEL`` is the MedCPT cross-encoder,
-  ``generate.DEFAULT_MODEL`` is the OpenAI chat model, and ``finetune`` re-exports
+  ``generate.DEFAULT_MODEL`` is the Claude model, and ``finetune`` re-exports
   the reranker's. Import it from the module you mean.
 * the ``finetune`` *function* would shadow the ``finetune`` *module*, so
   ``medcase.finetune`` here is the module; the trainer is
@@ -68,8 +68,10 @@ _EXPORTS: dict[str, str] = {
     # generate
     "AnswerResult": "generate",
     "CaseAnswerGenerator": "generate",
+    "Claim": "generate",
     "GenerationError": "generate",
     "SYSTEM_PROMPT": "generate",
+    "check_claim": "generate",
     # evaluate
     "EvalResult": "evaluate",
     "NoRelevantDocuments": "evaluate",
