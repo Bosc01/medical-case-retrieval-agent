@@ -203,3 +203,27 @@ def test_the_score_counts_every_claim(model):
     assert s["right_cases"]["claims_written"] == 2 and s["right_cases"]["claims_that_passed"] == 1
     assert s["wrong_cases"] == {"questions": 1, "refused": 0}
     assert s["errors"] == 0
+
+
+def test_the_saved_results_still_hold():
+    """Today's checks give the saved verdict on every saved claim, and the README agrees."""
+    root = Path(__file__).resolve().parents[1]
+    saved = json.loads((root / "data" / "answer_results.json").read_text())
+    records = (json.loads(line) for line in (root / "data" / "corpus.jsonl").read_text().splitlines())
+    text = {r["pmid"]: f"{r['title']}\n\n{r['abstract']}".strip() for r in records}
+    for row in saved["answers"]:
+        cases = {p: text[p] for p in row["pmids"]}
+        for c in row["claims"] + row["dropped"]:
+            assert check_claim(Claim(c["text"], c["pmid"], c["quote"]), cases) == c["problem"]
+
+    right = [r for r in saved["answers"] if r["arm"] == "right"]
+    wrong = [r for r in saved["answers"] if r["arm"] == "wrong"]
+    passed = sum(len(r["claims"]) for r in right)
+    written = passed + sum(len(r["dropped"]) for r in right)
+    readme = (root / "README.md").read_text()
+    assert f"| {passed} of {written} |" in readme
+    assert f"| {sum(not r['supported'] for r in wrong)} of {len(wrong)} |" in readme
+
+    reading = json.loads((root / "data" / "answer_reading.json").read_text())
+    assert reading["of"] == passed
+    assert reading["supported_by_the_abstract"] + len(reading["not_supported"]) == reading["sampled"]
